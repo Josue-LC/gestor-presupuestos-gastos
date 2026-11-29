@@ -13,6 +13,7 @@ tags:
   - name: Institutions
   - name: Accounts
   - name: Transactions
+  - name: Cards
   - name: System
 security:
   - sessionCookie: []
@@ -430,6 +431,111 @@ paths:
                 items: { $ref: '#/components/schemas/AuditEvent' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/cards:
+    get:
+      tags: [Cards]
+      summary: Lista las tarjetas del usuario
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/CardStatus' }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/CardType' }
+      responses:
+        '200':
+          description: Tarjetas
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Card' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Cards]
+      summary: Crea una tarjeta de débito o crédito
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardInput' }
+      responses:
+        '201':
+          description: Tarjeta creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cards/{cardId}:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [Cards]
+      summary: Consulta una tarjeta del usuario
+      responses:
+        '200':
+          description: Tarjeta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Cards]
+      summary: Actualiza una tarjeta activa sin cambiar su tipo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardPatch' }
+      responses:
+        '200':
+          description: Tarjeta actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cards/{cardId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    post:
+      tags: [Cards]
+      summary: Archiva una tarjeta activa
+      responses:
+        '200':
+          description: Tarjeta archivada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cards/{cardId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    post:
+      tags: [Cards]
+      summary: Restaura una tarjeta archivada
+      responses:
+        '200':
+          description: Tarjeta restaurada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 components:
   securitySchemes:
     sessionCookie:
@@ -444,6 +550,11 @@ components:
   parameters:
     AccountId:
       name: accountId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    CardId:
+      name: cardId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
@@ -488,6 +599,81 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    CardType:
+      type: string
+      enum: [debit, credit]
+    CardStatus:
+      type: string
+      enum: [active, archived]
+    CardInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [name, institutionId, type, linkedAccountId]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 120 }
+            institutionId: { $ref: '#/components/schemas/Id' }
+            type: { type: string, const: debit }
+            linkedAccountId: { $ref: '#/components/schemas/Id' }
+            paymentAccountId: { type: 'null' }
+            creditLimit: { type: 'null' }
+            cutoffDay: { type: 'null' }
+            paymentDueDay: { type: 'null' }
+        - type: object
+          additionalProperties: false
+          required: [name, institutionId, type, creditLimit, cutoffDay, paymentDueDay]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 120 }
+            institutionId: { $ref: '#/components/schemas/Id' }
+            type: { type: string, const: credit }
+            linkedAccountId: { type: 'null' }
+            paymentAccountId:
+              oneOf:
+                - { $ref: '#/components/schemas/Id' }
+                - { type: 'null' }
+            creditLimit: { $ref: '#/components/schemas/PositiveMoney' }
+            cutoffDay: { type: integer, minimum: 1, maximum: 31 }
+            paymentDueDay: { type: integer, minimum: 1, maximum: 31 }
+    CardPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: El tipo no cambia. Las propiedades deben respetar las reglas de la tarjeta actual.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        institutionId: { $ref: '#/components/schemas/Id' }
+        linkedAccountId:
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
+        paymentAccountId:
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
+        creditLimit:
+          oneOf:
+            - { $ref: '#/components/schemas/PositiveMoney' }
+            - { type: 'null' }
+        cutoffDay: { type: [integer, 'null'], minimum: 1, maximum: 31 }
+        paymentDueDay: { type: [integer, 'null'], minimum: 1, maximum: 31 }
+    Card:
+      type: object
+      additionalProperties: false
+      required: [id, name, institutionId, type, linkedAccountId, paymentAccountId, creditLimit, cutoffDay, paymentDueDay, status, createdAt, updatedAt, archivedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        institutionId: { $ref: '#/components/schemas/Id' }
+        type: { $ref: '#/components/schemas/CardType' }
+        linkedAccountId: { type: [string, 'null'], format: uuid }
+        paymentAccountId: { type: [string, 'null'], format: uuid }
+        creditLimit: { type: [string, 'null'] }
+        cutoffDay: { type: [integer, 'null'] }
+        paymentDueDay: { type: [integer, 'null'] }
+        status: { $ref: '#/components/schemas/CardStatus' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        archivedAt: { type: [string, 'null'], format: date-time }
     Id:
       type: string
       format: uuid

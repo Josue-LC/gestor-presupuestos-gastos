@@ -20,6 +20,16 @@ enum AccountStatus {
   archived
 }
 
+enum CardType {
+  debit
+  credit
+}
+
+enum CardStatus {
+  active
+  archived
+}
+
 enum TransactionType {
   income
   expense
@@ -48,6 +58,7 @@ model User {
   sessions              Session[]
   institutions          Institution[]
   accounts              Account[]
+  cards                 Card[]
   transactions          Transaction[]
   auditEvents           TransactionAudit[] @relation("AuditOwner")
   performedAuditEvents  TransactionAudit[] @relation("AuditActor")
@@ -86,6 +97,7 @@ model Institution {
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   accounts  Account[]
+  cards     Card[]
 
   @@unique([id, userId])
   @@unique([userId, name])
@@ -109,11 +121,39 @@ model Account {
   institution             Institution?  @relation(fields: [institutionId, userId], references: [id, userId])
   outgoingTransactions    Transaction[] @relation("SourceAccount")
   incomingTransactions    Transaction[] @relation("DestinationAccount")
+  debitCards              Card[]        @relation("DebitAccount")
+  paymentCards            Card[]        @relation("PaymentAccount")
 
   @@unique([id, userId])
   @@index([userId, status])
   @@index([userId, institutionId])
   @@map("accounts")
+}
+
+model Card {
+  id               String      @id @default(uuid()) @db.Uuid
+  userId           String      @map("user_id") @db.Uuid
+  institutionId    String      @map("institution_id") @db.Uuid
+  name             String      @db.VarChar(120)
+  type             CardType
+  linkedAccountId  String?     @map("linked_account_id") @db.Uuid
+  paymentAccountId String?     @map("payment_account_id") @db.Uuid
+  creditLimit      Decimal?    @map("credit_limit") @db.Decimal(18, 2)
+  cutoffDay        Int?        @map("cutoff_day") @db.SmallInt
+  paymentDueDay    Int?        @map("payment_due_day") @db.SmallInt
+  status           CardStatus  @default(active)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt       DateTime?   @map("archived_at") @db.Timestamptz(3)
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institution      Institution @relation(fields: [institutionId, userId], references: [id, userId])
+  linkedAccount    Account?    @relation("DebitAccount", fields: [linkedAccountId, userId], references: [id, userId])
+  paymentAccount   Account?    @relation("PaymentAccount", fields: [paymentAccountId, userId], references: [id, userId])
+
+  @@unique([id, userId])
+  @@index([userId, status])
+  @@index([userId, institutionId])
+  @@map("cards")
 }
 
 // amount siempre es positivo. income usa destinationAccount; expense usa
