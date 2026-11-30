@@ -7,6 +7,7 @@ import {
   candidateFromTransaction,
   DomainError,
   financialWrite,
+  rejectCardManagedTransaction,
   transactionData,
   transactionFailure,
   validateAccounts,
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest, context: Context) {
         where: { id: transactionId, userId: session.userId },
       });
       if (!previous) throw new DomainError(404, "TRANSACTION_NOT_FOUND", "Movimiento no encontrado.");
+      await rejectCardManagedTransaction(tx, session.userId, transactionId);
       if (previous.status === "active") {
         throw new DomainError(409, "TRANSACTION_ACTIVE", "El movimiento ya está activo.");
       }

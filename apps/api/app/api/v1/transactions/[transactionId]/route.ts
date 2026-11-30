@@ -8,6 +8,7 @@ import {
   candidateFromTransaction,
   DomainError,
   financialWrite,
+  rejectCardManagedTransaction,
   transactionData,
   transactionFailure,
   transactionPatchSchema,
@@ -66,6 +67,7 @@ export async function PATCH(request: NextRequest, context: Context) {
         where: { id: transactionId, userId: session.userId },
       });
       if (!previous) throw new DomainError(404, "TRANSACTION_NOT_FOUND", "Movimiento no encontrado.");
+      await rejectCardManagedTransaction(tx, session.userId, transactionId);
       if (previous.status === "cancelled") {
         throw new DomainError(409, "TRANSACTION_CANCELLED", "No se puede editar un movimiento cancelado.");
       }

@@ -2,9 +2,11 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import { getSession } from "@/lib/auth";
+import { creditNet } from "@/lib/card-operations";
 import { cardData, cardInputData, cardInputSchema, cardPatchSchema, cardReferencesExist, isCardUniqueViolation } from "@/lib/cards";
 import { prisma } from "@/lib/db";
 import { apiError, apiJson, originRejected, preflight, readJson } from "@/lib/http";
+import { DomainError, financialWrite, transactionFailure } from "@/lib/transactions";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ cardId: string }> };
@@ -51,16 +53,24 @@ export async function PATCH(request: NextRequest, context: Context) {
     const data = cardInputData(full.data);
     const missing = await cardReferencesExist(session.userId, data);
     if (missing) return apiError(request, 404, missing, missing === "ACCOUNT_NOT_FOUND" ? "Cuenta no encontrada o archivada." : "Institución no encontrada.");
-    const updated = await prisma.card.updateMany({
-      where: { id: cardId, userId: session.userId, status: "active" },
-      data: { ...data, type: undefined },
+    const card = await financialWrite(async (tx) => {
+      const latest = await tx.card.findFirst({ where: { id: cardId, userId: session.userId } });
+      if (!latest || latest.status !== "active") throw new DomainError(409, "CARD_ARCHIVED", "La tarjeta ya no está activa.");
+      if (latest.type === "debit" && latest.linkedAccountId !== data.linkedAccountId &&
+          await tx.cardPurchase.count({ where: { userId: session.userId, cardId } }) > 0) {
+        throw new DomainError(409, "CARD_HAS_PURCHASES", "No se puede cambiar la cuenta vinculada después de registrar compras.");
+      }
+      if (latest.type === "credit" && data.creditLimit) {
+        const { net } = await creditNet(tx, session.userId, cardId);
+        if (net.gt(data.creditLimit)) throw new DomainError(409, "LIMIT_BELOW_DEBT", "El límite no puede ser menor que la deuda actual.");
+      }
+      return tx.card.update({ where: { id: cardId }, data: { ...data, type: undefined } });
     });
-    if (updated.count === 0) return apiError(request, 409, "CARD_ARCHIVED", "No puedes modificar una tarjeta archivada.");
-    const card = await prisma.card.findUniqueOrThrow({ where: { id: cardId } });
     return apiJson(request, cardData(card));
   } catch (error) {
     if (isCardUniqueViolation(error)) return apiError(request, 409, "CARD_EXISTS", "Ya existe una tarjeta activa con ese nombre.");
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return apiError(request, 409, "INVALID_REFERENCE", "La cuenta o institución ya no está disponible.");
+    if (error instanceof DomainError || error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return transactionFailure(request, error, "la actualización de tarjeta");
     console.error("Falló la actualización de tarjeta:", error);
     return apiError(request, 500, "INTERNAL_ERROR", "No fue posible actualizar la tarjeta.");
   }

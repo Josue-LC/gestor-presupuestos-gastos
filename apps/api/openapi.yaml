@@ -14,6 +14,7 @@ tags:
   - name: Accounts
   - name: Transactions
   - name: Cards
+  - name: Card operations
   - name: System
 security:
   - sessionCookie: []
@@ -536,6 +537,137 @@ paths:
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cards/{cardId}/purchases:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [Card operations]
+      summary: Lista compras y parcialidades de la tarjeta
+      responses:
+        '200':
+          description: Compras
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CardPurchase' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Card operations]
+      summary: Registra una compra y, si aplica, su plan de parcialidades
+      description: Débito crea un gasto en la cuenta vinculada. Crédito aumenta la deuda; el interés de un plan se calcula al registrar la compra.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardPurchaseInput' }
+      responses:
+        '201':
+          description: Compra creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPurchase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/card-purchases/{purchaseId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/PurchaseId'
+    post:
+      tags: [Card operations]
+      summary: Cancela una compra sin pagos activos aplicados
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelCardOperation' }
+      responses:
+        '200':
+          description: Compra cancelada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPurchase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cards/{cardId}/payments:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [Card operations]
+      summary: Lista los pagos y sus aplicaciones
+      responses:
+        '200':
+          description: Pagos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CardPayment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Card operations]
+      summary: Paga una tarjeta de crédito desde una cuenta
+      description: El pago disminuye el saldo de la cuenta. La parte sin aplicar queda como crédito a favor; las aplicaciones automáticas siguen el vencimiento y fecha más antiguos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardPaymentInput' }
+      responses:
+        '201':
+          description: Pago registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPayment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/card-payments/{paymentId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/PaymentId'
+    post:
+      tags: [Card operations]
+      summary: Cancela un pago y libera sus aplicaciones
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelCardOperation' }
+      responses:
+        '200':
+          description: Pago cancelado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPayment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cards/{cardId}/balance:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [Card operations]
+      summary: Calcula deuda y crédito disponible actuales
+      responses:
+        '200':
+          description: Balance de tarjeta de crédito
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardBalance' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:
     sessionCookie:
@@ -555,6 +687,16 @@ components:
       schema: { $ref: '#/components/schemas/Id' }
     CardId:
       name: cardId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    PurchaseId:
+      name: purchaseId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    PaymentId:
+      name: paymentId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
@@ -599,6 +741,177 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    CancelCardOperation:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    CardPurchaseInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [description, category, amount, purchaseDate, purchaseType]
+          properties:
+            description: { type: string, minLength: 1, maxLength: 255 }
+            category: { type: string, minLength: 1, maxLength: 120 }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+            purchaseDate: { type: string, format: date }
+            purchaseType: { type: string, const: single }
+        - type: object
+          additionalProperties: false
+          required: [description, category, amount, purchaseDate, purchaseType, installmentCount, firstDueDate, interestType]
+          properties:
+            description: { type: string, minLength: 1, maxLength: 255 }
+            category: { type: string, minLength: 1, maxLength: 120 }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+            purchaseDate: { type: string, format: date }
+            purchaseType: { type: string, const: installments }
+            installmentCount: { type: integer, minimum: 2, maximum: 120 }
+            firstDueDate: { type: string, format: date }
+            interestType: { type: string, const: none }
+        - type: object
+          additionalProperties: false
+          required: [description, category, amount, purchaseDate, purchaseType, installmentCount, firstDueDate, interestType, interestAmount]
+          properties:
+            description: { type: string, minLength: 1, maxLength: 255 }
+            category: { type: string, minLength: 1, maxLength: 120 }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+            purchaseDate: { type: string, format: date }
+            purchaseType: { type: string, const: installments }
+            installmentCount: { type: integer, minimum: 2, maximum: 120 }
+            firstDueDate: { type: string, format: date }
+            interestType: { type: string, const: fixed }
+            interestAmount: { $ref: '#/components/schemas/PositiveMoney' }
+        - type: object
+          additionalProperties: false
+          required: [description, category, amount, purchaseDate, purchaseType, installmentCount, firstDueDate, interestType, annualInterestRate]
+          properties:
+            description: { type: string, minLength: 1, maxLength: 255 }
+            category: { type: string, minLength: 1, maxLength: 120 }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+            purchaseDate: { type: string, format: date }
+            purchaseType: { type: string, const: installments }
+            installmentCount: { type: integer, minimum: 2, maximum: 120 }
+            firstDueDate: { type: string, format: date }
+            interestType: { type: string, const: annual_rate }
+            annualInterestRate: { type: string, pattern: '^(?:0|[1-9]\d{0,3})\.\d{4}$' }
+    CardPurchase:
+      type: object
+      additionalProperties: false
+      required: [id, cardId, transactionId, description, category, amount, purchaseDate, purchaseType, interestType, interestAmount, annualInterestRate, status, createdAt, cancelledAt, installments]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        cardId: { $ref: '#/components/schemas/Id' }
+        transactionId: { type: [string, 'null'], format: uuid }
+        description: { type: string }
+        category: { type: string }
+        amount: { $ref: '#/components/schemas/PositiveMoney' }
+        purchaseDate: { type: string, format: date }
+        purchaseType: { type: string, enum: [single, installments] }
+        interestType: { type: string, enum: [none, fixed, annual_rate] }
+        interestAmount: { $ref: '#/components/schemas/Money' }
+        annualInterestRate: { type: [string, 'null'] }
+        status: { type: string, enum: [active, cancelled] }
+        createdAt: { type: string, format: date-time }
+        cancelledAt: { type: [string, 'null'], format: date-time }
+        installments:
+          type: array
+          items: { $ref: '#/components/schemas/CardInstallment' }
+    CardInstallment:
+      type: object
+      additionalProperties: false
+      required: [id, number, dueDate, principalAmount, interestAmount, amount, paidAmount]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        number: { type: integer }
+        dueDate: { type: string, format: date }
+        principalAmount: { $ref: '#/components/schemas/Money' }
+        interestAmount: { $ref: '#/components/schemas/Money' }
+        amount: { $ref: '#/components/schemas/PositiveMoney' }
+        paidAmount: { $ref: '#/components/schemas/Money' }
+    CardPaymentInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [sourceAccountId, amount, paidAt, allocationMode]
+          properties:
+            sourceAccountId: { $ref: '#/components/schemas/Id' }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+            paidAt: { type: string, format: date }
+            allocationMode: { type: string, const: automatic }
+        - type: object
+          additionalProperties: false
+          required: [sourceAccountId, amount, paidAt, allocationMode, allocations]
+          properties:
+            sourceAccountId: { $ref: '#/components/schemas/Id' }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+            paidAt: { type: string, format: date }
+            allocationMode: { type: string, const: manual }
+            allocations:
+              type: array
+              minItems: 1
+              maxItems: 120
+              items: { $ref: '#/components/schemas/CardPaymentAllocationInput' }
+    CardPaymentAllocationInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, purchaseId, amount]
+          properties:
+            type: { type: string, const: single_purchase }
+            purchaseId: { $ref: '#/components/schemas/Id' }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+        - type: object
+          additionalProperties: false
+          required: [type, installmentId, amount]
+          properties:
+            type: { type: string, const: installment }
+            installmentId: { $ref: '#/components/schemas/Id' }
+            amount: { $ref: '#/components/schemas/PositiveMoney' }
+    CardPaymentAllocation:
+      type: object
+      additionalProperties: false
+      required: [id, type, purchaseId, installmentId, amount]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type: { type: string, enum: [single_purchase, installment] }
+        purchaseId: { type: [string, 'null'], format: uuid }
+        installmentId: { type: [string, 'null'], format: uuid }
+        amount: { $ref: '#/components/schemas/PositiveMoney' }
+    CardPayment:
+      type: object
+      additionalProperties: false
+      required: [id, cardId, transactionId, sourceAccountId, amount, paidAt, allocationMode, status, createdAt, cancelledAt, allocatedAmount, unappliedAmount, allocations]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        cardId: { $ref: '#/components/schemas/Id' }
+        transactionId: { $ref: '#/components/schemas/Id' }
+        sourceAccountId: { $ref: '#/components/schemas/Id' }
+        amount: { $ref: '#/components/schemas/PositiveMoney' }
+        paidAt: { type: string, format: date }
+        allocationMode: { type: string, enum: [automatic, manual] }
+        status: { type: string, enum: [active, cancelled] }
+        createdAt: { type: string, format: date-time }
+        cancelledAt: { type: [string, 'null'], format: date-time }
+        allocatedAmount: { $ref: '#/components/schemas/Money' }
+        unappliedAmount: { $ref: '#/components/schemas/Money' }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/CardPaymentAllocation' }
+    CardBalance:
+      type: object
+      additionalProperties: false
+      required: [cardId, currency, creditLimit, totalCharges, totalPayments, debt, creditBalance, availableCredit]
+      properties:
+        cardId: { $ref: '#/components/schemas/Id' }
+        currency: { type: string, const: MXN }
+        creditLimit: { $ref: '#/components/schemas/PositiveMoney' }
+        totalCharges: { $ref: '#/components/schemas/Money' }
+        totalPayments: { $ref: '#/components/schemas/Money' }
+        debt: { $ref: '#/components/schemas/Money' }
+        creditBalance: { $ref: '#/components/schemas/Money' }
+        availableCredit: { $ref: '#/components/schemas/Money' }
     CardType:
       type: string
       enum: [debit, credit]

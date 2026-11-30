@@ -30,6 +30,32 @@ enum CardStatus {
   archived
 }
 
+enum PurchaseType {
+  single
+  installments
+}
+
+enum PurchaseStatus {
+  active
+  cancelled
+}
+
+enum InterestType {
+  none
+  fixed
+  annual_rate
+}
+
+enum AllocationType {
+  single_purchase
+  installment
+}
+
+enum PaymentStatus {
+  active
+  cancelled
+}
+
 enum TransactionType {
   income
   expense
@@ -59,6 +85,8 @@ model User {
   institutions          Institution[]
   accounts              Account[]
   cards                 Card[]
+  cardPurchases         CardPurchase[]
+  cardPayments          CardPayment[]
   transactions          Transaction[]
   auditEvents           TransactionAudit[] @relation("AuditOwner")
   performedAuditEvents  TransactionAudit[] @relation("AuditActor")
@@ -123,6 +151,7 @@ model Account {
   incomingTransactions    Transaction[] @relation("DestinationAccount")
   debitCards              Card[]        @relation("DebitAccount")
   paymentCards            Card[]        @relation("PaymentAccount")
+  cardPaymentSources      CardPayment[]
 
   @@unique([id, userId])
   @@index([userId, status])
@@ -149,11 +178,102 @@ model Card {
   institution      Institution @relation(fields: [institutionId, userId], references: [id, userId])
   linkedAccount    Account?    @relation("DebitAccount", fields: [linkedAccountId, userId], references: [id, userId])
   paymentAccount   Account?    @relation("PaymentAccount", fields: [paymentAccountId, userId], references: [id, userId])
+  purchases        CardPurchase[]
+  payments         CardPayment[]
 
   @@unique([id, userId])
   @@index([userId, status])
   @@index([userId, institutionId])
   @@map("cards")
+}
+
+model CardPurchase {
+  id                 String         @id @default(uuid()) @db.Uuid
+  userId             String         @map("user_id") @db.Uuid
+  cardId             String         @map("card_id") @db.Uuid
+  transactionId      String?        @unique @map("transaction_id") @db.Uuid
+  description        String         @db.VarChar(255)
+  category           String         @db.VarChar(120)
+  amount             Decimal        @db.Decimal(18, 2)
+  purchaseDate       DateTime       @map("purchase_date") @db.Date
+  purchaseType       PurchaseType   @map("purchase_type")
+  interestType       InterestType   @default(none) @map("interest_type")
+  interestAmount     Decimal        @default(0) @map("interest_amount") @db.Decimal(18, 2)
+  annualInterestRate Decimal?       @map("annual_interest_rate") @db.Decimal(8, 4)
+  status             PurchaseStatus @default(active)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?      @map("cancelled_at") @db.Timestamptz(3)
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card               Card           @relation(fields: [cardId, userId], references: [id, userId])
+  transaction        Transaction?   @relation("PurchaseTransaction", fields: [transactionId, userId], references: [id, userId])
+  installments       CardInstallment[]
+  allocations        CardPaymentAllocation[] @relation("PurchaseAllocation")
+
+  @@unique([id, userId])
+  @@unique([transactionId, userId])
+  @@index([userId, cardId, purchaseDate])
+  @@map("card_purchases")
+}
+
+model CardInstallment {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  purchaseId      String       @map("purchase_id") @db.Uuid
+  number          Int          @db.SmallInt
+  dueDate         DateTime     @map("due_date") @db.Date
+  principalAmount Decimal      @map("principal_amount") @db.Decimal(18, 2)
+  interestAmount  Decimal      @map("interest_amount") @db.Decimal(18, 2)
+  amount          Decimal      @db.Decimal(18, 2)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  purchase        CardPurchase @relation(fields: [purchaseId, userId], references: [id, userId])
+  allocations     CardPaymentAllocation[] @relation("InstallmentAllocation")
+
+  @@unique([id, userId])
+  @@unique([purchaseId, number])
+  @@index([userId, dueDate])
+  @@map("card_installments")
+}
+
+model CardPayment {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  cardId          String       @map("card_id") @db.Uuid
+  sourceAccountId String       @map("source_account_id") @db.Uuid
+  transactionId   String       @unique @map("transaction_id") @db.Uuid
+  amount          Decimal      @db.Decimal(18, 2)
+  paidAt          DateTime     @map("paid_at") @db.Date
+  allocationMode  String       @map("allocation_mode") @db.VarChar(16)
+  status          PaymentStatus @default(active)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt     DateTime?    @map("cancelled_at") @db.Timestamptz(3)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card            Card         @relation(fields: [cardId, userId], references: [id, userId])
+  sourceAccount   Account      @relation(fields: [sourceAccountId, userId], references: [id, userId])
+  transaction     Transaction  @relation("PaymentTransaction", fields: [transactionId, userId], references: [id, userId])
+  allocations     CardPaymentAllocation[]
+
+  @@unique([id, userId])
+  @@unique([transactionId, userId])
+  @@index([userId, cardId, paidAt])
+  @@map("card_payments")
+}
+
+model CardPaymentAllocation {
+  id            String         @id @default(uuid()) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  paymentId     String         @map("payment_id") @db.Uuid
+  type          AllocationType
+  purchaseId    String?        @map("purchase_id") @db.Uuid
+  installmentId String?        @map("installment_id") @db.Uuid
+  amount        Decimal        @db.Decimal(18, 2)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  payment       CardPayment    @relation(fields: [paymentId, userId], references: [id, userId])
+  purchase      CardPurchase?  @relation("PurchaseAllocation", fields: [purchaseId, userId], references: [id, userId])
+  installment   CardInstallment? @relation("InstallmentAllocation", fields: [installmentId, userId], references: [id, userId])
+
+  @@index([userId, purchaseId])
+  @@index([userId, installmentId])
+  @@map("card_payment_allocations")
 }
 
 // amount siempre es positivo. income usa destinationAccount; expense usa
@@ -176,6 +296,8 @@ model Transaction {
   sourceAccount        Account?          @relation("SourceAccount", fields: [sourceAccountId, userId], references: [id, userId])
   destinationAccount   Account?          @relation("DestinationAccount", fields: [destinationAccountId, userId], references: [id, userId])
   auditEvents          TransactionAudit[]
+  cardPurchase         CardPurchase?      @relation("PurchaseTransaction")
+  cardPayment          CardPayment?       @relation("PaymentTransaction")
 
   @@unique([id, userId])
   @@index([userId, operationDate, status])

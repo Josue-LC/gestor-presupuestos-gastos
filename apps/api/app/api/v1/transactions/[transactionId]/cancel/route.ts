@@ -7,6 +7,7 @@ import {
   cancellationSchema,
   DomainError,
   financialWrite,
+  rejectCardManagedTransaction,
   transactionData,
   transactionFailure,
 } from "@/lib/transactions";
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest, context: Context) {
         where: { id: transactionId, userId: session.userId },
       });
       if (!previous) throw new DomainError(404, "TRANSACTION_NOT_FOUND", "Movimiento no encontrado.");
+      await rejectCardManagedTransaction(tx, session.userId, transactionId);
       if (previous.status === "cancelled") {
         throw new DomainError(409, "TRANSACTION_CANCELLED", "El movimiento ya está cancelado.");
       }

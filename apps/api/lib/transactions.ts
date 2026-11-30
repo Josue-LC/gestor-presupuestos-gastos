@@ -229,6 +229,16 @@ export async function financialWrite<T>(operation: (tx: Prisma.TransactionClient
   throw new Error("La operación financiera no pudo completarse.");
 }
 
+export async function rejectCardManagedTransaction(tx: Prisma.TransactionClient, userId: string, transactionId: string) {
+  const [purchase, payment] = await Promise.all([
+    tx.cardPurchase.findFirst({ where: { userId, transactionId }, select: { id: true } }),
+    tx.cardPayment.findFirst({ where: { userId, transactionId }, select: { id: true } }),
+  ]);
+  if (purchase || payment) {
+    throw new DomainError(409, "CARD_MANAGED_TRANSACTION", "El movimiento pertenece a una compra o pago de tarjeta; usa la operación de tarjeta correspondiente.");
+  }
+}
+
 export function encodeCursor(transaction: Transaction): string {
   return Buffer.from(JSON.stringify({
     date: transaction.operationDate.toISOString().slice(0, 10),
